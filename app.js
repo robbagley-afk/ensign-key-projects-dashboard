@@ -762,6 +762,10 @@ function closeOwnerDropdown() {
 }
 
 if (formOwner) {
+  formOwner.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') closeOwnerDropdown();
+  });
+
   formOwner.addEventListener('input', (e) => {
     renderOwnerDropdown(e.target.value);
   });
@@ -853,6 +857,10 @@ function closeDelegatedDropdown() {
 }
 
 if (formDelegatedOwner) {
+  formDelegatedOwner.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') closeDelegatedDropdown();
+  });
+
   formDelegatedOwner.addEventListener('input', (e) => {
     renderDelegatedDropdown(e.target.value);
   });
@@ -958,6 +966,10 @@ function closeAssistingDropdown() {
 }
 
 if (formAssisting) {
+  formAssisting.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') closeAssistingDropdown();
+  });
+
   formAssisting.addEventListener('input', (e) => {
     renderAssistingDropdown(e.target.value);
   });
