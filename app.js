@@ -458,37 +458,26 @@ function matchesUserView(project, userView) {
   }
 }
 
+function matchesProjectRole(value, userView) {
+  return (value || '').toLowerCase().includes(userView.toLowerCase());
+}
+
+function quadrantField(project, userView) {
+  if (userView && userView !== 'all') {
+    if (matchesProjectRole(project.delegatedLead || project.delegatedOwner, userView)) return 'delegatedQuadrant';
+    if (matchesProjectRole(project.assisting, userView)) return 'assistingQuadrant';
+  }
+  return 'ownerQuadrant';
+}
+
 function getEffectiveQuadrant(project, userView = state.userView) {
   if (!project) return 'Q2';
-  const ownerQ = project.ownerQuadrant || project.quadrant || 'Q2';
-  const delegatedQ = project.delegatedQuadrant || (project.delegatedOwner ? 'Q1' : ownerQ);
-  const assistingQ = project.assistingQuadrant || ownerQ;
-
-  if (!userView || userView === 'all') {
-    return project.ownerQuadrant || project.quadrant || 'Q2';
-  }
-
-  const u = userView.toLowerCase();
-  const owner = (project.owner || '').toLowerCase();
-  const delegated = (project.delegatedLead || project.delegatedOwner || '').toLowerCase();
-  const assisting = (project.assisting || '').toLowerCase();
-
-  // If user is delegated lead, use their delegated quadrant
-  if (delegated && delegated.includes(u)) {
-    return project.delegatedQuadrant || 'Q1';
-  }
-
-  // If user is assisting contributor, use their assisting quadrant
-  if (assisting && assisting.includes(u)) {
-    return project.assistingQuadrant || ownerQ;
-  }
-
-  // If user is owner, use their owner quadrant
-  if (owner && owner.includes(u)) {
-    return project.ownerQuadrant || project.quadrant || 'Q3';
-  }
-
-  return project.ownerQuadrant || project.quadrant || 'Q2';
+  const field = quadrantField(project, userView);
+  if (field === 'delegatedQuadrant') return project.delegatedQuadrant || 'Q1';
+  const ownerFallback = userView && userView !== 'all' && matchesProjectRole(project.owner, userView) ? 'Q3' : 'Q2';
+  const ownerQuadrant = project.ownerQuadrant || project.quadrant;
+  if (field === 'assistingQuadrant') return project.assistingQuadrant || ownerQuadrant || 'Q2';
+  return ownerQuadrant || ownerFallback;
 }
 
 let state = {
@@ -1729,6 +1718,17 @@ function renderQuadrantCards(container, items, qClass) {
     const card = document.createElement('div');
     card.className = `project-card ${p.isRemoved ? 'card-archived' : ''} ${p.needsDelegation && !p.delegatedOwner ? 'card-needs-delegation' : ''}`;
     card.onclick = () => openEditModal(p.id);
+    card.draggable = true;
+    card.addEventListener('dragstart', (event) => {
+      if (event.target !== card) return;
+      event.dataTransfer.setData(MATRIX_PROJECT_TYPE, p.id);
+      event.dataTransfer.effectAllowed = 'move';
+      card.classList.add('is-dragging');
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+      document.querySelectorAll('#matrix-view .drag-over').forEach(zone => zone.classList.remove('drag-over'));
+    });
 
     const attCount = p.attachments ? p.attachments.length : 0;
     const attBtnClass = attCount > 0 ? 'btn-card-attachments has-attachments' : 'btn-card-attachments';
@@ -1990,6 +1990,36 @@ function renderKanbanColumnCards(container, items, colStatus) {
     `;
 
     container.appendChild(card);
+  });
+}
+
+const MATRIX_PROJECT_TYPE = 'application/x-key-projects-matrix-card';
+
+function setupMatrixDragAndDrop() {
+  document.querySelectorAll('#matrix-view .quadrant-box').forEach(zone => {
+    const target = zone.querySelector('.quadrant-cards').id.replace('cards-', '').toUpperCase();
+    zone.addEventListener('dragover', (event) => {
+      if (!event.dataTransfer.types.includes(MATRIX_PROJECT_TYPE)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      zone.classList.add('drag-over');
+    });
+    zone.addEventListener('dragleave', (event) => {
+      if (!zone.contains(event.relatedTarget)) zone.classList.remove('drag-over');
+    });
+    zone.addEventListener('drop', (event) => {
+      zone.classList.remove('drag-over');
+      if (!event.dataTransfer.types.includes(MATRIX_PROJECT_TYPE)) return;
+      event.preventDefault();
+      const id = event.dataTransfer.getData(MATRIX_PROJECT_TYPE);
+      const project = state.projects.find(item => item.id === id);
+      if (!project || getEffectiveQuadrant(project) === target) return;
+      const field = quadrantField(project, state.userView);
+      project[field] = target;
+      if (field === 'ownerQuadrant') project.quadrant = target;
+      saveProjects();
+      render();
+    });
   });
 }
 
@@ -2527,6 +2557,7 @@ function escapeHTML(str) {
 
 // Initial render & drag-and-drop setup
 render();
+setupMatrixDragAndDrop();
 setupKanbanDragAndDrop();
 
 // Mike's Report Card Toggle Handler

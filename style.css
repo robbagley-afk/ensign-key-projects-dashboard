@@ -941,6 +941,14 @@ body {
   background: #94A3B8;
 }
 
+#matrix-view .quadrant-box.drag-over {
+  outline: 2px dashed var(--brand, var(--ensign-emerald));
+  outline-offset: -2px;
+}
+
+#matrix-view .project-card[draggable="true"] { cursor: grab; }
+#matrix-view .project-card.is-dragging { cursor: grabbing; opacity: 0.55; }
+
 .kanban-column-cards.drag-over {
   background: rgba(16, 185, 129, 0.12);
   border: 2px dashed var(--ensign-emerald);
