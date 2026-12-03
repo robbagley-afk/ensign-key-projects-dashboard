@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const store = require('./db');
+const { readTeamReporting } = require('./team-reporting');
 global.__projectStore = store;
 
 const ROOT = path.join(__dirname, '..');
@@ -20,7 +21,7 @@ const handlers = {
   summary: require('../api/summary.js')
 };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.md': 'text/markdown; charset=utf-8' };
-const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'site.webmanifest', 'favicon.svg', 'favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png', 'apple-touch-icon.png', 'android-chrome-192x192.png', 'android-chrome-512x512.png']);
+const STATIC_FILES = new Set(['index.html', 'app.js', 'assignment-roles.js', 'style.css', 'site.webmanifest', 'favicon.svg', 'favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png', 'apple-touch-icon.png', 'android-chrome-192x192.png', 'android-chrome-512x512.png']);
 
 const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('hex');
 const eq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
@@ -90,12 +91,19 @@ const server = http.createServer(async (req, res) => {
         const b = JSON.parse((await readBody(req)) || '{}');
         return res.json({ results: store.pushRows(Array.isArray(b.projects) ? b.projects : []) });
       }
+      if (name === 'team-reporting' && req.method === 'GET') {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json(readTeamReporting());
+      }
       if (name === 'projects' && req.method === 'GET' && url.searchParams.get('rows') === '1') {
         return res.json(store.loadRows());
       }
       const h = handlers[name];
       if (!h) return res.status(404).json({ error: 'Not found' });
       req.query = Object.fromEntries(url.searchParams);
+      if (name === 'projects' && req.method === 'GET' && req.query.role === 'manager') {
+        req.reportingLines = readTeamReporting().lines;
+      }
       const raw = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) ? await readBody(req) : '';
       try { req.body = raw ? JSON.parse(raw) : {}; } catch { return res.status(400).json({ error: 'Invalid JSON' }); }
       // The summary/markdown responses may not set content type via json(); handler decides.

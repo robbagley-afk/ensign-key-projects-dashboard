@@ -360,19 +360,19 @@ async function getIDBAttachment(id) {
   }
 }
 
+const { labels: assignmentRoleLabels, legacyNames, personKey, peopleOnCard, matchesAssignment } = window.assignmentRoles;
+
 function getUserViewFromURL() {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const u = params.get('user');
-    if (u && ['all', 'rob', 'rodrigo', 'greg', 'karla', 'kurt', 'joseph'].includes(u.toLowerCase())) {
-      return u.toLowerCase();
-    }
-    const legacyView = params.get('view');
-    if (legacyView && ['rob', 'rodrigo', 'greg', 'karla', 'kurt', 'joseph'].includes(legacyView.toLowerCase())) {
-      return legacyView.toLowerCase();
-    }
-  } catch (e) {}
-  return 'all';
+  const params = new URLSearchParams(window.location.search);
+  const user = (params.get('user') || '').trim();
+  const legacyView = (params.get('view') || '').toLowerCase();
+  if (user) return Object.hasOwn(legacyNames, user.toLowerCase()) ? legacyNames[user.toLowerCase()] : user;
+  return Object.hasOwn(legacyNames, legacyView) ? legacyNames[legacyView] : 'all';
+}
+
+function getAssignmentRoleFromURL() {
+  const role = new URLSearchParams(window.location.search).get('role');
+  return Object.hasOwn(assignmentRoleLabels, role) ? role : 'all';
 }
 
 function getLayoutViewFromURL() {
@@ -391,78 +391,20 @@ function getLayoutViewFromURL() {
 }
 
 function matchesUserView(project, userView) {
-  if (!userView || userView === 'all') return true;
-  
-  const owner = (project.owner || '').toLowerCase();
-  const delegated = (project.delegatedLead || project.delegatedOwner || '').toLowerCase();
-  const assisting = (project.assisting || '').toLowerCase();
-  const title = (project.title || '').toLowerCase();
-  const desc = (project.description || '').toLowerCase();
-  const id = (project.id || '').toLowerCase();
-
-  switch (userView.toLowerCase()) {
-    case 'rob':
-      if (delegated.includes('rob')) return true;
-      if (!delegated && (owner.includes('rob') || !owner)) return true;
-      if (assisting.includes('rob')) return true;
-      return false;
-
-    case 'rodrigo':
-      if (delegated.includes('rodrigo') || delegated.includes('moll') || delegated.includes('victor') || delegated.includes('mendoza')) return true;
-      if (owner.includes('rodrigo') || owner.includes('moll') || owner.includes('victor') || owner.includes('mendoza')) return true;
-      if (assisting.includes('rodrigo') || assisting.includes('moll') || assisting.includes('victor') || assisting.includes('mendoza')) return true;
-      if (id.includes('ens101') || id.includes('appfix')) return true;
-      return false;
-
-    case 'greg':
-      if (delegated.includes('greg') || delegated.includes('fox')) return true;
-      if (owner.includes('greg') || owner.includes('fox')) return true;
-      if (assisting.includes('greg') || assisting.includes('fox')) return true;
-      if (id.includes('peoplegrove') || id.includes('employer') || title.includes('employer') || desc.includes('greg fox')) return true;
-      return false;
-
-    case 'karla':
-      if (delegated.includes('karla') || delegated.includes('groom')) return true;
-      if (owner.includes('karla') || owner.includes('groom')) return true;
-      if (assisting.includes('karla') || assisting.includes('groom')) return true;
-      if (id.includes('internship') || id.includes('car398') || title.includes('internship') || desc.includes('karla')) return true;
-      return false;
-
-    case 'kurt':
-      if (delegated.includes('kurt') || delegated.includes('jones')) return true;
-      if (owner.includes('kurt') || owner.includes('jones')) return true;
-      if (assisting.includes('kurt') || assisting.includes('jones')) return true;
-      if (id.includes('prison') || title.includes('prison') || desc.includes('prison') || desc.includes('kurt jones')) return true;
-      return false;
-
-    case 'joseph':
-      if (delegated.includes('joseph') || delegated.includes('bonilla') || delegated.includes('abarca')) return true;
-      if (owner.includes('joseph') || owner.includes('bonilla') || owner.includes('abarca')) return true;
-      if (assisting.includes('joseph') || assisting.includes('bonilla') || assisting.includes('abarca')) return true;
-      if (id.includes('alumni') || title.includes('alumni') || desc.includes('joseph')) return true;
-      return false;
-
-    case 'aqeel':
-      if (delegated.includes('aqeel') || owner.includes('aqeel') || assisting.includes('aqeel')) return true;
-      return false;
-
-    case 'paula':
-      if (delegated.includes('paula') || owner.includes('paula') || assisting.includes('paula')) return true;
-      return false;
-
-    default: {
-      const q = userView.toLowerCase();
-      if (owner.includes(q) || delegated.includes(q) || assisting.includes(q)) return true;
-      return false;
-    }
-  }
+  return matchesAssignment(project, userView, state.assignmentRole, state.reportingLines);
 }
 
 function matchesProjectRole(value, userView) {
-  return (value || '').toLowerCase().includes(userView.toLowerCase());
+  const key = personKey(userView);
+  return (value || '').split(',').some(name => key && personKey(name) === key);
 }
 
 function quadrantField(project, userView) {
+  if (userView && userView !== 'all' && userView === state.userView) {
+    if (state.assignmentRole === 'manager' || state.assignmentRole === 'teamLeader') return 'ownerQuadrant';
+    if (state.assignmentRole === 'taskOwner') return 'delegatedQuadrant';
+    if (state.assignmentRole === 'assisting') return 'assistingQuadrant';
+  }
   if (userView && userView !== 'all') {
     if (matchesProjectRole(project.delegatedLead || project.delegatedOwner, userView)) return 'delegatedQuadrant';
     if (matchesProjectRole(project.assisting, userView)) return 'assistingQuadrant';
@@ -494,6 +436,9 @@ let state = {
   searchQuery: '',
   myProjectsOnly: false,
   userView: getUserViewFromURL(),
+  assignmentRole: getAssignmentRoleFromURL(),
+  reportingLines: [],
+  reportingAvailable: false,
   showRemoved: false
 };
 
@@ -587,6 +532,7 @@ const listView = document.getElementById('list-view');
 const searchInput = document.getElementById('search-input');
 const myProjectsBtn = document.getElementById('my-projects-btn');
 const userViewSelect = document.getElementById('user-view-select');
+const assignmentRoleSelect = document.getElementById('assignment-role-select');
 const activeUserViewBanner = document.getElementById('active-user-view-banner');
 const activeUserViewText = document.getElementById('active-user-view-text');
 const clearUserViewBtn = document.getElementById('clear-user-view-btn');
@@ -674,6 +620,7 @@ const formDelegatedOwner = document.getElementById('form-delegated-owner');
 const delegatedDropdownList = document.getElementById('delegated-dropdown-list');
 const delegatedToggleBtn = document.getElementById('delegated-toggle-btn');
 const formAssisting = document.getElementById('form-assisting');
+const formTeamLeader = document.getElementById('form-team-leader');
 const assistingDropdownList = document.getElementById('assisting-dropdown-list');
 const assistingToggleBtn = document.getElementById('assisting-toggle-btn');
 const formDepartment = document.getElementById('form-department');
@@ -786,13 +733,12 @@ function renderDelegatedDropdown(filterText = '') {
 
   delegatedDropdownList.innerHTML = '';
 
-  // Top option to clear delegation (revert to Rob Bagley)
+  // A task may remain unassigned while it needs delegation.
   const clearLi = document.createElement('li');
   clearLi.className = 'combobox-option';
   clearLi.style.color = '#64748B';
   clearLi.innerHTML = `
-    <span>👤 None (Owner: Rob Bagley)</span>
-    <span class="combobox-option-badge">Default Owner</span>
+    <span>Clear Task Owner</span>
   `;
   clearLi.onmousedown = (e) => {
     e.preventDefault();
@@ -810,14 +756,14 @@ function renderDelegatedDropdown(filterText = '') {
       li.onmousedown = (e) => {
         e.preventDefault();
         formDelegatedOwner.value = filterText;
-        if (formNeedsDelegation) formNeedsDelegation.checked = true;
+        formDelegatedOwner.setCustomValidity('');
+        formNeedsDelegation.checked = false;
         closeDelegatedDropdown();
       };
       delegatedDropdownList.appendChild(li);
     }
   } else {
     filtered.forEach(m => {
-      const isRob = m.name.toLowerCase().includes('rob bagley');
       const li = document.createElement('li');
       li.className = 'combobox-option';
       li.innerHTML = `
@@ -826,12 +772,9 @@ function renderDelegatedDropdown(filterText = '') {
       `;
       li.onmousedown = (e) => {
         e.preventDefault();
-        if (isRob) {
-          formDelegatedOwner.value = '';
-        } else {
-          formDelegatedOwner.value = m.name;
-          if (formNeedsDelegation) formNeedsDelegation.checked = true;
-        }
+        formDelegatedOwner.value = m.name;
+        formDelegatedOwner.setCustomValidity('');
+        formNeedsDelegation.checked = false;
         closeDelegatedDropdown();
       };
       delegatedDropdownList.appendChild(li);
@@ -1006,7 +949,7 @@ window.openDelegateModal = function(id) {
     delegateModalTitle.textContent = `Delegate: ${p.title}`;
   }
   if (delegateModalSubtitle) {
-    delegateModalSubtitle.textContent = `Select a coworker from the CIS team roster to take ownership. If unselected, Rob Bagley remains the assumed owner.`;
+    delegateModalSubtitle.textContent = `Choose the person responsible for carrying out the task.`;
   }
   
   if (delegateCurrentStatus) {
@@ -1015,7 +958,7 @@ window.openDelegateModal = function(id) {
         <div class="status-banner-content is-delegated">
           <span class="status-icon">🤝</span>
           <div>
-            <div class="status-heading">Currently Delegated to: <strong>${escapeHTML(p.delegatedOwner)}</strong></div>
+            <div class="status-heading">Task Owner: <strong>${escapeHTML(p.delegatedOwner)}</strong></div>
             <div class="status-hint">Pick any coworker below to reassign, or clear delegation to return project to Rob Bagley.</div>
           </div>
         </div>
@@ -1060,7 +1003,6 @@ function renderDelegatePicklist(filterText = '') {
   if (!delegatePicklist) return;
   const query = filterText.toLowerCase().trim();
   
-  // Show coworkers; Rob Bagley is displayed at bottom with distinct note if searched
   const filtered = CIS_TEAM_MEMBERS.filter(m => 
     m.name.toLowerCase().includes(query) || (m.role && m.role.toLowerCase().includes(query))
   );
@@ -1076,35 +1018,26 @@ function renderDelegatePicklist(filterText = '') {
 
   filtered.forEach(m => {
     const isSelected = currentDelegated === m.name;
-    const isRob = m.name.toLowerCase().includes('rob bagley');
     const li = document.createElement('li');
-    li.className = `picklist-item ${isSelected ? 'is-selected' : ''} ${isRob ? 'is-rob-item' : ''}`;
+    li.className = `picklist-item ${isSelected ? 'is-selected' : ''}`;
     
     li.innerHTML = `
       <div class="picklist-item-left">
-        <span class="picklist-avatar">${isRob ? '👑' : '👤'}</span>
+        <span class="picklist-avatar">👤</span>
         <div class="picklist-names">
           <span class="picklist-name">${escapeHTML(m.name)}</span>
-          <span class="picklist-role">${escapeHTML(m.role || 'Team Member')} ${isRob ? '(Default Owner)' : ''}</span>
+          <span class="picklist-role">${escapeHTML(m.role || 'Team Member')}</span>
         </div>
       </div>
       <div class="picklist-item-right">
         ${isSelected ? 
-          '<span class="picklist-assigned-badge">Current Delegated Owner</span>' : 
-          (isRob ? 
-            '<span class="btn-select-coworker btn-select-rob">Keep with Rob</span>' : 
-            '<span class="btn-select-coworker">Delegate ➔</span>')
+          '<span class="picklist-assigned-badge">Current Task Owner</span>' :
+          '<span class="btn-select-coworker">Assign</span>'
         }
       </div>
     `;
     
-    li.onclick = () => {
-      if (isRob) {
-        clearDelegation(currentDelegatingProjectId);
-      } else {
-        assignDelegation(currentDelegatingProjectId, m.name);
-      }
-    };
+    li.onclick = () => assignDelegation(currentDelegatingProjectId, m.name);
     delegatePicklist.appendChild(li);
   });
 }
@@ -1115,9 +1048,6 @@ function assignDelegation(projectId, coworkerName) {
 
   p.delegatedLead = coworkerName;
   p.delegatedOwner = coworkerName;
-  if (!p.owner || p.owner === coworkerName) {
-    p.owner = 'Rob Bagley';
-  }
   p.needsDelegation = false;
   saveProjects();
   closeDelegateModal();
@@ -1130,7 +1060,6 @@ function clearDelegation(projectId) {
 
   p.delegatedLead = '';
   p.delegatedOwner = '';
-  if (!p.owner) p.owner = 'Rob Bagley';
   if (delegateFlagCheckbox) {
     p.needsDelegation = delegateFlagCheckbox.checked;
   }
@@ -1190,36 +1119,25 @@ if (myProjectsBtn) {
   });
 }
 
-// User Perspective View Change Handler
-if (userViewSelect) {
-  userViewSelect.addEventListener('change', (e) => {
-    state.userView = e.target.value;
-    try {
-      const url = new URL(window.location);
-      if (state.userView === 'all') {
-        url.searchParams.delete('user');
-        url.searchParams.delete('view');
-      } else {
-        url.searchParams.set('user', state.userView);
-      }
-      window.history.replaceState({}, '', url);
-    } catch (err) {}
-    render();
-  });
+function updateAssignmentView(person, role) {
+  state.userView = person;
+  state.assignmentRole = person === 'all' ? 'all' : role;
+  const url = new URL(window.location);
+  if (window.location.protocol !== 'file:') {
+    url.searchParams.delete('view');
+    if (person === 'all') url.searchParams.delete('user');
+    else url.searchParams.set('user', person);
+    if (state.assignmentRole === 'all') url.searchParams.delete('role');
+    else url.searchParams.set('role', state.assignmentRole);
+    window.history.replaceState({}, '', url);
+  }
+  render();
 }
 
-if (clearUserViewBtn) {
-  clearUserViewBtn.addEventListener('click', () => {
-    state.userView = 'all';
-    try {
-      const url = new URL(window.location);
-      url.searchParams.delete('user');
-      url.searchParams.delete('view');
-      window.history.replaceState({}, '', url);
-    } catch (err) {}
-    render();
-  });
-}
+userViewSelect.addEventListener('change', () => updateAssignmentView(userViewSelect.value, state.assignmentRole));
+assignmentRoleSelect.addEventListener('change', () => updateAssignmentView(state.userView, assignmentRoleSelect.value));
+if (clearUserViewBtn) clearUserViewBtn.addEventListener('click', () => updateAssignmentView('all', 'all'));
+
 
 // "Needs Delegation" Quick Toggle
 if (needsDelegationBtn) {
@@ -1285,6 +1203,27 @@ function getRemovedCount() {
   return state.projects.filter(p => p.isRemoved).length;
 }
 
+function updateAssignmentPickers() {
+  const people = new Map();
+  const add = name => {
+    const key = personKey(name);
+    if (key && !people.has(key)) people.set(key, name.trim());
+  };
+
+  CIS_TEAM_MEMBERS.forEach(member => add(member.name));
+  state.projects.forEach(project => Object.values(peopleOnCard(project)).flat().forEach(add));
+  state.reportingLines.forEach(line => { add(line.manager); add(line.report); });
+  if (state.userView !== 'all') add(state.userView);
+  const names = [...people.values()].sort((left, right) => left.localeCompare(right));
+
+  userViewSelect.replaceChildren(new Option('All Team Projects', 'all'),
+    ...names.map(name => new Option(name, name)));
+  userViewSelect.value = people.get(personKey(state.userView)) || 'all';
+  assignmentRoleSelect.value = state.assignmentRole;
+  assignmentRoleSelect.disabled = state.userView === 'all';
+  document.getElementById('task-team-leader-list').replaceChildren(...names.map(name => new Option('', name)));
+}
+
 // Populate Owner Filter Dropdown with All CIS Team Members & Special Categories
 function updateOwnerDropdown() {
   if (!filterOwner) return;
@@ -1297,6 +1236,7 @@ function updateOwnerDropdown() {
   // Also include any custom owners, delegated leads, and assisting members
   state.projects.forEach(p => {
     if (p.owner) owners.add(p.owner.trim());
+    if (p.teamLeader) owners.add(p.teamLeader.trim());
     if (p.delegatedOwner) owners.add(p.delegatedOwner.trim());
     if (p.delegatedLead) owners.add(p.delegatedLead.trim());
     if (p.assisting) {
@@ -1309,7 +1249,7 @@ function updateOwnerDropdown() {
   const sorted = Array.from(owners).sort((a, b) => a.localeCompare(b));
   
   filterOwner.innerHTML = `
-    <option value="all">All Team Leads</option>
+    <option value="all">Any person</option>
     <option value="__needs_delegation__">⚠️ Needs Delegation (Unassigned)</option>
     <option value="__delegated__">🤝 All Delegated Projects</option>
     <option value="__rob_owned__">👤 Rob Owned Projects</option>
@@ -1335,17 +1275,21 @@ function getDelegationBadge(p) {
 }
 
 function getOwnerDisplay(p) {
-  const owner = p.owner || 'Rob Bagley';
+  const owner = p.owner || 'Unassigned';
   const lead = p.delegatedLead || p.delegatedOwner || '';
   const assisting = p.assisting || '';
+  const teamLeader = p.teamLeader || '';
   const ownerQ = p.ownerQuadrant || p.quadrant || 'Q2';
   const leadQ = p.delegatedQuadrant || (lead ? 'Q1' : '');
   const assistingQ = p.assistingQuadrant || '';
 
   let html = `<div class="card-team-roles">`;
-  html += `<span class="card-role-badge card-role-owner" title="Accountable Project Owner perspective: ${ownerQ}">👤 <strong>Owner:</strong> ${escapeHTML(owner)} <span class="role-q-pill q-pill-${ownerQ.toLowerCase()}">${ownerQ}</span></span>`;
-  if (lead && lead !== owner) {
-    html += `<span class="card-role-badge card-role-lead" title="Delegated Lead perspective: ${leadQ || ownerQ}">🤝 <strong>Lead:</strong> ${escapeHTML(lead)}${leadQ ? ` <span class="role-q-pill q-pill-${leadQ.toLowerCase()}">${leadQ}</span>` : ''}</span>`;
+  html += `<span class="card-role-badge card-role-owner" title="Manager priority: ${ownerQ}">👤 <strong>Manager:</strong> ${escapeHTML(owner)} <span class="role-q-pill q-pill-${ownerQ.toLowerCase()}">${ownerQ}</span></span>`;
+  if (teamLeader) {
+    html += `<span class="card-role-badge card-role-lead"> <strong>Team Leader:</strong> ${escapeHTML(teamLeader)}</span>`;
+  }
+  if (lead) {
+    html += `<span class="card-role-badge card-role-lead" title="Task Owner priority: ${leadQ || ownerQ}">🤝 <strong>Task Owner:</strong> ${escapeHTML(lead)}${leadQ ? ` <span class="role-q-pill q-pill-${leadQ.toLowerCase()}">${leadQ}</span>` : ''}</span>`;
   }
   if (assisting) {
     html += `<span class="card-role-badge card-role-assisting" title="Assisting Contributor perspective: ${assistingQ || 'Assisting'}">👥 <strong>Assisting:</strong> ${escapeHTML(assisting)}${assistingQ ? ` <span class="role-q-pill q-pill-${assistingQ.toLowerCase()}">${assistingQ}</span>` : ''}</span>`;
@@ -1434,6 +1378,7 @@ window.restoreProject = function(id) {
 };
 
 function render() {
+  updateAssignmentPickers();
   updateOwnerDropdown();
 
   // Update removed badge count
@@ -1482,11 +1427,7 @@ function render() {
     } else if (state.filterOwner === '__rob_owned__') {
       if (p.delegatedOwner) return false;
     } else if (state.filterOwner !== 'all') {
-      const matchOwner = (p.owner === state.filterOwner) || 
-                         (p.delegatedOwner === state.filterOwner) || 
-                         (p.delegatedLead === state.filterOwner) || 
-                         (p.assisting && p.assisting.toLowerCase().includes(state.filterOwner.toLowerCase()));
-      if (!matchOwner) return false;
+      if (!matchesAssignment(p, state.filterOwner)) return false;
     }
 
     // Mission pillar filter
@@ -1507,10 +1448,11 @@ function render() {
       const matchTitle = (p.title || '').toLowerCase().includes(q);
       const matchOwner = (p.owner || '').toLowerCase().includes(q);
       const matchDelegated = (p.delegatedLead || p.delegatedOwner || '').toLowerCase().includes(q);
+      const matchLeader = (p.teamLeader || '').toLowerCase().includes(q);
       const matchAssisting = (p.assisting || '').toLowerCase().includes(q);
       const matchDesc = (p.description || '').toLowerCase().includes(q);
       const matchDept = (p.department || '').toLowerCase().includes(q);
-      if (!matchTitle && !matchOwner && !matchDelegated && !matchAssisting && !matchDesc && !matchDept) return false;
+      if (!matchTitle && !matchOwner && !matchDelegated && !matchLeader && !matchAssisting && !matchDesc && !matchDept) return false;
     }
     return true;
   });
@@ -1560,25 +1502,15 @@ function render() {
   if (activeUserViewBanner) {
     if (state.userView && state.userView !== 'all') {
       activeUserViewBanner.style.display = 'flex';
-      const userLabels = {
-        rob: 'Rob Bagley (Assoc Director)',
-        rodrigo: 'Rodrigo Moll (DevOps Lead)',
-        greg: 'Gregory Fox (Assoc Director)',
-        karla: 'Karla Groom (Internships)',
-        kurt: 'Kurt Jones (PBWE / Prison Ed)',
-        joseph: 'Joseph Bonilla Abarca (Alumni)'
-      };
-      const label = userLabels[state.userView] || state.userView;
-      const count = state.projects.filter(p => !p.isRemoved && matchesUserView(p, state.userView)).length;
-      if (activeUserViewText) {
-        activeUserViewText.textContent = `Viewing ${label}'s Workspace (${count} active projects & delegations)`;
-      }
+      const count = filtered.length;
+      const label = userViewSelect.selectedOptions[0]?.textContent || state.userView;
+      const coverage = state.assignmentRole === 'manager' && !state.reportingAvailable
+        ? ' · Direct-report list unavailable'
+        : '';
+      activeUserViewText.textContent = `${label} · ${assignmentRoleLabels[state.assignmentRole]} · ${count} shown${coverage}`;
     } else {
       activeUserViewBanner.style.display = 'none';
     }
-  }
-  if (userViewSelect && userViewSelect.value !== state.userView) {
-    userViewSelect.value = state.userView;
   }
 
   // Sync Metric Card Active Indicator & Quadrant Dropdown
@@ -2076,7 +2008,9 @@ function openEditModal(id) {
   modalTitle.textContent = 'Update Key Project';
   formId.value = p.id;
   formTitle.value = p.title;
-  formOwner.value = p.owner || 'Rob Bagley';
+  formOwner.value = p.owner || '';
+  formTeamLeader.value = p.teamLeader || '';
+  formDelegatedOwner.setCustomValidity('');
   if (formNeedsDelegation) formNeedsDelegation.checked = !!p.needsDelegation;
   if (formDelegatedOwner) formDelegatedOwner.value = p.delegatedLead || p.delegatedOwner || '';
   if (formAssisting) formAssisting.value = p.assisting || '';
@@ -2128,7 +2062,9 @@ function openAddModal() {
   modalTitle.textContent = 'Add Key Project';
   formId.value = '';
   formTitle.value = '';
-  formOwner.value = 'Rob Bagley';
+  formOwner.value = '';
+  formTeamLeader.value = '';
+  formDelegatedOwner.setCustomValidity('');
   if (formNeedsDelegation) formNeedsDelegation.checked = false;
   if (formDelegatedOwner) formDelegatedOwner.value = '';
   if (formAssisting) formAssisting.value = '';
@@ -2173,9 +2109,19 @@ modalClose.addEventListener('click', closeModal);
 modalCancel.addEventListener('click', closeModal);
 addProjectBtn.addEventListener('click', openAddModal);
 
+formDelegatedOwner.addEventListener('input', () => formDelegatedOwner.setCustomValidity(''));
+formNeedsDelegation.addEventListener('change', () => formDelegatedOwner.setCustomValidity(''));
+
 projectForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const id = formId.value;
+  if (!id && !formNeedsDelegation.checked && !formDelegatedOwner.value.trim()) {
+    formDelegatedOwner.setCustomValidity('Choose the Task Owner or flag Needs Delegation.');
+    formDelegatedOwner.reportValidity();
+    return;
+  }
+  formDelegatedOwner.setCustomValidity('');
+  const teamLeader = formTeamLeader.value.trim();
   const delegatedVal = formDelegatedOwner ? formDelegatedOwner.value.trim() : '';
   const ownerQVal = formOwnerQuadrant ? formOwnerQuadrant.value : (formQuadrant ? formQuadrant.value : 'Q2');
   const delegatedQVal = formDelegatedQuadrant ? formDelegatedQuadrant.value : '';
@@ -2188,7 +2134,8 @@ projectForm.addEventListener('submit', (e) => {
     const p = state.projects.find(item => item.id === id);
     if (p) {
       p.title = formTitle.value;
-      p.owner = formOwner.value ? formOwner.value.trim() : 'Rob Bagley';
+      p.owner = formOwner.value.trim();
+      p.teamLeader = teamLeader;
       p.delegatedLead = delegatedVal;
       p.delegatedOwner = delegatedVal;
       p.assisting = formAssisting ? formAssisting.value.trim() : '';
@@ -2212,7 +2159,8 @@ projectForm.addEventListener('submit', (e) => {
     const newProj = {
       id: 'proj-' + Date.now(),
       title: formTitle.value,
-      owner: formOwner.value ? formOwner.value.trim() : 'Rob Bagley',
+      owner: formOwner.value.trim(),
+      teamLeader,
       delegatedLead: delegatedVal,
       delegatedOwner: delegatedVal,
       assisting: formAssisting ? formAssisting.value.trim() : '',
@@ -2738,7 +2686,7 @@ function renderExecutiveSummaryHTML(items) {
                 </div>
                 <p class="briefing-item-desc">${escapeHTML(p.description || 'No detailed description provided.')}</p>
                 <div class="briefing-item-meta">
-                  <span><strong>Lead:</strong> ${owner}</span>
+                  <span><strong>Task Owner:</strong> ${owner}</span>
                   <span><strong>Dept:</strong> ${escapeHTML(p.department)}</span>
                   <span><strong>Pillar:</strong> ${escapeHTML(p.pillar || 'General')}</span>
                   ${p.dueDate ? `<span><strong>Target Due:</strong> ${p.dueDate}</span>` : ''}
@@ -2769,7 +2717,7 @@ function renderExecutiveSummaryHTML(items) {
           </div>
           <p class="briefing-item-desc">${escapeHTML(p.description || 'No detailed description provided.')}</p>
           <div class="briefing-item-meta">
-            <span><strong>Lead:</strong> ${owner}</span>
+            <span><strong>Task Owner:</strong> ${owner}</span>
             <span><strong>Dept:</strong> ${escapeHTML(p.department)}</span>
             <span><strong>Progress:</strong> ${p.progress}%</span>
             ${p.dueDate ? `<span><strong>Due:</strong> ${p.dueDate}</span>` : ''}
@@ -3007,6 +2955,11 @@ if (summaryPrintBtn) {
   const origSave = saveProjects;
   saveProjects = function () { origSave(); if (online) push(); };
   (async () => {
+    api('api/team-reporting').then(reporting => {
+      state.reportingAvailable = reporting.available === true;
+      state.reportingLines = Array.isArray(reporting.lines) ? reporting.lines : [];
+      render();
+    }).catch(() => { /* Reporting lines are available only from the shared server. */ });
     try { await pull(); await push(); } catch (e) { console.warn('Shared server unavailable; using local data only', e); return; }
     setInterval(() => { pull().catch(() => {}); }, 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) pull().catch(() => {}); });

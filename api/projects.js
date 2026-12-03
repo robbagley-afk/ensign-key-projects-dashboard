@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { matchesAssignment } = require('../assignment-roles');
 
 // In-memory cache for serverless environments
 let memoryProjects = null;
@@ -133,7 +134,7 @@ module.exports = async function handler(req, res) {
 
   // GET: List or fetch projects
   if (req.method === 'GET') {
-    const { id, quadrant, user, owner, status, pillar, department, mikes, view } = req.query || {};
+    const { id, quadrant, user, owner, status, pillar, department, mikes, view, role } = req.query || {};
 
     if (id) {
       const proj = projects.find(p => p.id === id);
@@ -144,7 +145,9 @@ module.exports = async function handler(req, res) {
     let results = (req.query && (req.query.includeRemoved === '1' || req.query.all === '1')) ? projects.slice() : projects.filter(p => !p.isRemoved);
 
     if (user && user !== 'all') {
-      results = results.filter(p => matchesUserView(p, user));
+      results = results.filter(p => role
+        ? matchesAssignment(p, user, role, req.reportingLines)
+        : matchesUserView(p, user) || matchesAssignment(p, user));
     }
     if (quadrant && quadrant !== 'all') {
       const qUpper = quadrant.toUpperCase();
@@ -153,6 +156,7 @@ module.exports = async function handler(req, res) {
     if (owner && owner !== 'all') {
       const o = owner.toLowerCase();
       results = results.filter(p => (p.owner && p.owner.toLowerCase().includes(o)) || 
+                                     (p.teamLeader && p.teamLeader.toLowerCase().includes(o)) ||
                                      (p.delegatedLead && p.delegatedLead.toLowerCase().includes(o)) || 
                                      (p.delegatedOwner && p.delegatedOwner.toLowerCase().includes(o)) || 
                                      (p.assisting && p.assisting.toLowerCase().includes(o)));
@@ -232,6 +236,7 @@ module.exports = async function handler(req, res) {
       progress: typeof body.progress === 'number' ? body.progress : 0,
       dueDate: body.dueDate || new Date(Date.now() + 30*24*60*60*1000).toISOString().split('T')[0],
       owner: body.owner || 'Rob Bagley',
+      teamLeader: typeof body.teamLeader === 'string' ? body.teamLeader.trim() : '',
       delegatedLead: body.delegatedLead || body.delegatedOwner || '',
       delegatedOwner: body.delegatedLead || body.delegatedOwner || '',
       assisting: body.assisting || '',
@@ -268,11 +273,14 @@ module.exports = async function handler(req, res) {
     const updatableFields = [
       'title', 'description', 'quadrant', 'ownerQuadrant', 'delegatedQuadrant', 'assistingQuadrant',
       'pillar', 'department',
-      'status', 'progress', 'dueDate', 'owner', 'delegatedOwner', 'delegatedLead', 'assisting',
+      'status', 'progress', 'dueDate', 'owner', 'teamLeader', 'delegatedOwner', 'delegatedLead', 'assisting',
       'needsDelegation', 'link', 'promptDoc', 'inMikesReport',
       'attachments', 'milestones', 'isRemoved'
     ];
 
+    if (body.teamLeader !== undefined && typeof body.teamLeader !== 'string') {
+      return res.status(400).json({ error: 'Team Leader must be a name or an empty string.' });
+    }
     updatableFields.forEach(field => {
       if (body[field] !== undefined) {
         proj[field] = body[field];

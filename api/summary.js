@@ -50,7 +50,11 @@ module.exports = async function handler(req, res) {
       }
       list.forEach((p, idx) => {
         out += `### ${idx + 1}. ${p.title} (${p.progress}% Complete — ${p.status})\n`;
-        out += `- **Owner / Lead:** ${p.delegatedOwner ? `${p.delegatedOwner} (Delegated)` : (p.owner || 'Rob Bagley')}\n`;
+        out += `- **Manager:** ${p.owner || 'Unassigned'}\n`;
+        if (p.teamLeader) out += `- **Team Leader:** ${p.teamLeader}\n`;
+        const taskOwner = p.delegatedLead || p.delegatedOwner;
+        if (taskOwner) out += `- **Task Owner:** ${taskOwner}\n`;
+        if (p.assisting) out += `- **Assisting:** ${p.assisting}\n`;
         out += `- **Department:** ${p.department || 'Career Mentor'} | **Mission Pillar:** ${p.pillar || 'Capable'}\n`;
         out += `- **Target Due Date:** ${p.dueDate || 'Ongoing'}\n`;
         if (p.description) out += `- **Summary:** ${p.description}\n`;
