@@ -2179,6 +2179,8 @@ body {
 /* User Perspective Selector */
 .user-view-group {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 0.4rem;
   background: #FFFFFF;
@@ -2201,6 +2203,7 @@ body {
 }
 
 .user-view-select {
+  max-width: 100%;
   border: none;
   outline: none;
   background: transparent;
@@ -2210,6 +2213,11 @@ body {
   color: var(--slate-900);
   cursor: pointer;
   padding: 0.2rem 0.4rem;
+}
+
+.user-view-select:focus-visible {
+  outline: 2px solid var(--ensign-forest);
+  outline-offset: 2px;
 }
 
 /* Active User View Perspective Banner */

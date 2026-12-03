@@ -122,7 +122,7 @@
       <div class="controls-bar">
         <div class="search-box">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input type="text" id="search-input" placeholder="Search projects, owners, departments, milestones...">
+          <input type="text" id="search-input" placeholder="Search projects, people, departments, milestones...">
         </div>
 
         <!-- Quick "Needs Delegation" Filter Toggle Button -->
@@ -130,17 +130,18 @@
           <span class="pill-icon">🤝</span> Needs Delegation (<span id="needs-delegation-count">0</span>)
         </button>
 
-        <!-- User Perspective View Selector -->
         <div class="user-view-group">
-          <label for="user-view-select" class="user-view-label">👤 User View:</label>
-          <select id="user-view-select" class="user-view-select" title="Switch dashboard view to see personal and delegated projects for a specific team member">
-            <option value="all">🌐 All Team Projects</option>
-            <option value="rob">👤 Rob Bagley (Assoc Director)</option>
-            <option value="rodrigo">💻 Rodrigo Moll (DevOps Lead)</option>
-            <option value="greg">👔 Gregory Fox (Assoc Director)</option>
-            <option value="karla">🤝 Karla Groom (Internships)</option>
-            <option value="kurt">🏛️ Kurt Jones (PBWE / Prison Ed)</option>
-            <option value="joseph">🎓 Joseph Bonilla Abarca (Alumni)</option>
+          <label for="user-view-select" class="user-view-label">Person</label>
+          <select id="user-view-select" class="user-view-select">
+            <option value="all">All Team Projects</option>
+          </select>
+          <label for="assignment-role-select" class="user-view-label">Assignment role</label>
+          <select id="assignment-role-select" class="user-view-select" disabled>
+            <option value="all">Any assignment</option>
+            <option value="manager">Manager &amp; direct reports</option>
+            <option value="teamLeader">Team Leader</option>
+            <option value="taskOwner">Task Owner</option>
+            <option value="assisting">Assisting</option>
           </select>
         </div>
 
@@ -178,7 +179,7 @@
 
         <!-- Lead / Owner Filter -->
         <div class="filter-group">
-          <label for="filter-owner" class="filter-label">Lead:</label>
+          <label for="filter-owner" class="filter-label">Also assigned to</label>
           <select id="filter-owner">
             <option value="all">All Team Leads</option>
           </select>
@@ -220,7 +221,7 @@
       <div id="active-user-view-banner" class="active-user-view-banner" style="display: none;">
         <div class="banner-left">
           <span class="banner-badge user-view-badge">PERSPECTIVE</span>
-          <span id="active-user-view-text" class="banner-text">Viewing Rodrigo Moll's Workspace (3 projects)</span>
+          <span id="active-user-view-text" class="banner-text" aria-live="polite"></span>
         </div>
         <button type="button" id="clear-user-view-btn" class="btn-clear-user-view" title="Reset view back to all team projects">✕ View All Team Projects</button>
       </div>
@@ -405,13 +406,13 @@
         <div class="people-quadrant-stack-container">
           <div class="stack-section-header">
             <span class="stack-section-title">👥 Team Roles &amp; Eisenhower Perspectives</span>
-            <span class="stack-section-hint">Each person sets their own priority quadrant (e.g. Owner Q3 · Delegated Lead Q1)</span>
+            <span class="stack-section-hint">Set the Manager, Task Owner and anyone helping. Team Leader is optional.</span>
           </div>
 
           <!-- Stack Item 1: Owner : Owner Quadrant -->
           <div class="form-row stack-row">
             <div class="form-group flex-2 combobox-wrapper">
-              <label for="form-owner">Owner (Accountable Lead)</label>
+              <label for="form-owner">Manager</label>
               <div class="combobox-input-container">
                 <input type="text" id="form-owner" class="combobox-input" autocomplete="off" placeholder="Type to search team members..." required>
                 <button type="button" class="combobox-toggle-btn" id="owner-toggle-btn" tabindex="-1" title="Show all team members">▾</button>
@@ -419,7 +420,7 @@
               <ul id="owner-dropdown-list" class="combobox-dropdown" style="display: none;"></ul>
             </div>
             <div class="form-group flex-1">
-              <label for="form-owner-quadrant">Owner's Quadrant</label>
+              <label for="form-owner-quadrant">Manager's Quadrant</label>
               <select id="form-owner-quadrant" required>
                 <option value="Q1">Q1: Urgent &amp; Important (Do First)</option>
                 <option value="Q2" selected>Q2: Important, Not Urgent (Strategic Mission)</option>
@@ -429,20 +430,28 @@
             </div>
           </div>
 
-          <!-- Stack Item 2: Delegated Lead : Delegated Lead's Quadrant -->
+          <div class="form-row stack-row">
+            <div class="form-group flex-2">
+              <label for="form-team-leader">Team Leader (optional)</label>
+              <input type="text" id="form-team-leader" list="task-team-leader-list" autocomplete="off" placeholder="Search for the person coordinating the task...">
+              <datalist id="task-team-leader-list"></datalist>
+            </div>
+          </div>
+
+          <!-- Stack Item 2: Delegated Lead : Task Owner's Quadrant -->
           <div class="form-row stack-row">
             <div class="form-group flex-2 combobox-wrapper">
-              <label for="form-delegated-owner">Delegated Lead (Driving Execution)</label>
+              <label for="form-delegated-owner">Task Owner</label>
               <div class="combobox-input-container">
-                <input type="text" id="form-delegated-owner" class="combobox-input" autocomplete="off" placeholder="Leave blank if Rob, or pick coworker (e.g. Rodrigo, Paula)...">
+                <input type="text" id="form-delegated-owner" class="combobox-input" autocomplete="off" placeholder="Search for the person doing the task...">
                 <button type="button" class="combobox-toggle-btn" id="delegated-toggle-btn" tabindex="-1" title="Show all team members">▾</button>
               </div>
               <ul id="delegated-dropdown-list" class="combobox-dropdown" style="display: none;"></ul>
             </div>
             <div class="form-group flex-1">
-              <label for="form-delegated-quadrant">Delegated Lead's Quadrant</label>
+              <label for="form-delegated-quadrant">Task Owner's Quadrant</label>
               <select id="form-delegated-quadrant">
-                <option value="">(None / Same as Owner)</option>
+                <option value="">(Same as Manager)</option>
                 <option value="Q1" selected>Q1: Urgent &amp; Important (Do First)</option>
                 <option value="Q2">Q2: Important, Not Urgent (Strategic Mission)</option>
                 <option value="Q3">Q3: Urgent, Not Important (Delegate/Routine)</option>
@@ -464,7 +473,7 @@
             <div class="form-group flex-1">
               <label for="form-assisting-quadrant">Assisting Quadrant</label>
               <select id="form-assisting-quadrant">
-                <option value="">(None / Same as Owner)</option>
+                <option value="">(Same as Manager)</option>
                 <option value="Q1">Q1: Urgent &amp; Important (Do First)</option>
                 <option value="Q2">Q2: Important, Not Urgent (Strategic Mission)</option>
                 <option value="Q3">Q3: Urgent, Not Important (Delegate/Routine)</option>
@@ -497,7 +506,7 @@
           </div>
           <div class="form-group flex-1">
             <label for="form-due-date">Target Due Date</label>
-            <input type="date" id="form-due-date" required>
+            <input type="date" id="form-due-date">
           </div>
         </div>
 
@@ -637,7 +646,7 @@
       <div class="modal-header">
         <div>
           <h3 id="delegate-modal-title">Delegate Project</h3>
-          <p id="delegate-modal-subtitle" class="modal-subtitle">Select a coworker from the CIS team roster to take ownership. If unselected, Rob Bagley remains the assumed owner.</p>
+          <p id="delegate-modal-subtitle" class="modal-subtitle">Choose the person responsible for carrying out the task.</p>
         </div>
         <button id="delegate-modal-close" class="btn-close">&times;</button>
       </div>
@@ -778,6 +787,7 @@
     </div>
   </div>
 
+  <script src="assignment-roles.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -23,3 +23,11 @@ An executive dashboard for tracking and updating progress, maintaining situation
 ## Deployment
 
 Hosted on Vercel: [https://ensign-key-projects-dashboard.vercel.app](https://ensign-key-projects-dashboard.vercel.app)
+
+## Assignment views
+
+Cards show Manager, optional Team Leader, Task Owner, and Assisting in that order. Existing project data keeps its stored Owner as Manager and Delegated Lead as Task Owner. Review older assignments against the current roster as needed. The fields use the existing `owner` and `delegatedLead` / `delegatedOwner` storage keys so older clients can still read them. The new optional field uses `teamLeader`.
+
+Choose a **Person** and **Assignment role** to filter the shared board. **Manager & direct reports** includes cards managed by that person and cards with one of their direct reports assigned in any role. The other roles match the selected person's recorded assignment. These board filters are available to anyone with existing dashboard access.
+
+On the Studio host, set `KEY_PROJECTS_REPORTING_FILE` to an owner-readable JSON file outside the repository containing verified direct reporting lines, as an array of objects with `manager` and `report` names matching the work roster. Keep the file private to the service account. When the file is unavailable or invalid, Manager views use explicit Manager assignments and the board flags that direct-report coverage is unavailable. The authenticated projects API also accepts `user` and `role` query parameters. Role values are `all`, `manager`, `teamLeader`, `taskOwner`, and `assisting`.
