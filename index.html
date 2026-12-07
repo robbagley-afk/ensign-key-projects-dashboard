@@ -639,6 +639,23 @@
     </div>
   </div>
 
+  <!-- Unsaved Changes Confirmation Modal -->
+  <div id="unsaved-changes-modal" class="modal-overlay" role="alertdialog"
+       aria-modal="true" aria-labelledby="unsaved-modal-title"
+       aria-describedby="unsaved-modal-desc" hidden>
+    <div class="modal-card">
+      <div class="unsaved-header">
+        <h2 id="unsaved-modal-title">Save?</h2>
+        <button id="unsaved-keep-editing" type="button" aria-label="Keep editing">&times;</button>
+      </div>
+      <p id="unsaved-modal-desc">You have unsaved changes on this project card. Do you want to save before closing?</p>
+      <div class="unsaved-actions">
+        <button id="unsaved-save-no" type="button">No</button>
+        <button id="unsaved-save-yes" type="button">Yes</button>
+      </div>
+    </div>
+  </div>
+
   
   <!-- Delegate Coworker Pick List Modal -->
   <div id="delegate-modal" class="modal-overlay" style="display: none;">

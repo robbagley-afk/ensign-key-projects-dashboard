@@ -465,7 +465,7 @@
             <div class="form-group flex-2 combobox-wrapper">
               <label for="form-assisting">Assisting (Contributors)</label>
               <div class="combobox-input-container">
-                <input type="text" id="form-assisting" class="combobox-input" autocomplete="off" placeholder="Pick or type coworker (e.g. Joel, Erere)...">
+                <input type="text" id="form-assisting" class="combobox-input" autocomplete="off" placeholder="Pick one or more coworkers, comma-separated...">
                 <button type="button" class="combobox-toggle-btn" id="assisting-toggle-btn" tabindex="-1" title="Show all team members">▾</button>
               </div>
               <ul id="assisting-dropdown-list" class="combobox-dropdown" style="display: none;"></ul>
@@ -636,6 +636,23 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Unsaved Changes Confirmation Modal -->
+  <div id="unsaved-changes-modal" class="modal-overlay" role="alertdialog"
+       aria-modal="true" aria-labelledby="unsaved-modal-title"
+       aria-describedby="unsaved-modal-desc" hidden>
+    <div class="modal-card">
+      <div class="unsaved-header">
+        <h2 id="unsaved-modal-title">Save?</h2>
+        <button id="unsaved-keep-editing" type="button" aria-label="Keep editing">&times;</button>
+      </div>
+      <p id="unsaved-modal-desc">You have unsaved changes on this project card. Do you want to save before closing?</p>
+      <div class="unsaved-actions">
+        <button id="unsaved-save-no" type="button">No</button>
+        <button id="unsaved-save-yes" type="button">Yes</button>
+      </div>
     </div>
   </div>
 

@@ -2055,6 +2055,7 @@ function openEditModal(id) {
     };
   }
 
+  startProjectModalSnapshot();
   modal.style.display = 'flex';
 }
 
@@ -2096,18 +2097,157 @@ function openAddModal() {
   modalCompleteRemoveBtn.style.display = 'none';
   modalRestoreBtn.style.display = 'none';
 
+  startProjectModalSnapshot();
   modal.style.display = 'flex';
 }
 
-function closeModal() {
-  modal.style.display = 'none';
-  closeOwnerDropdown();
-  closeDelegatedDropdown();
+const unsavedModal = document.getElementById('unsaved-changes-modal');
+const unsavedYes = document.getElementById('unsaved-save-yes');
+const unsavedNo = document.getElementById('unsaved-save-no');
+const unsavedKeepEditing = document.getElementById('unsaved-keep-editing');
+let initialModalSnapshot = null;
+let unsavedReturnFocus = null;
+
+function getProjectModalSnapshot() {
+  const value = (el) => (el ? el.value : '');
+  return JSON.stringify([
+    value(formId),
+    value(formTitle),
+    value(formOwner),
+    value(formOwnerQuadrant),
+    value(formTeamLeader),
+    typeof formTeamLeaderQuadrant !== 'undefined' ? value(formTeamLeaderQuadrant) : '',
+    value(formDelegatedOwner),
+    value(formDelegatedQuadrant),
+    typeof splitAssisting === 'function' ? splitAssisting(value(formAssisting)).join(', ') : value(formAssisting),
+    value(formAssistingQuadrant),
+    Boolean(formNeedsDelegation && formNeedsDelegation.checked),
+    value(formQuadrant),
+    value(formDepartment),
+    value(formDueDate),
+    value(formPillar),
+    value(formStatus),
+    String(value(formProgress)),
+    value(formDescription),
+    value(formLink),
+    value(formPromptDoc),
+    Boolean(formInMikesReport && formInMikesReport.checked),
+    value(formAttLinkName),
+    value(formAttLinkUrl),
+    currentModalAttachments.map(({ id, name, type, url, size }) => ({
+      id,
+      name,
+      type,
+      url: url || '',
+      size: size || 0
+    }))
+  ]);
 }
 
-modalClose.addEventListener('click', closeModal);
-modalCancel.addEventListener('click', closeModal);
+function startProjectModalSnapshot() {
+  if (formAttLinkName) formAttLinkName.value = '';
+  if (formAttLinkUrl) formAttLinkUrl.value = '';
+  initialModalSnapshot = getProjectModalSnapshot();
+}
+
+function isProjectModalDirty() {
+  return initialModalSnapshot !== null && getProjectModalSnapshot() !== initialModalSnapshot;
+}
+
+function hideUnsavedPrompt(restoreFocus) {
+  if (!unsavedModal || unsavedModal.hidden) return;
+  unsavedModal.hidden = true;
+  modal.inert = false;
+  const previous = unsavedReturnFocus;
+  unsavedReturnFocus = null;
+  if (restoreFocus) {
+    if (previous && previous.isConnected && modal.contains(previous)) previous.focus();
+    if (!modal.contains(document.activeElement)) modalClose.focus();
+  }
+}
+
+function closeModal() {
+  hideUnsavedPrompt(false);
+  modal.style.display = 'none';
+  initialModalSnapshot = null;
+  closeOwnerDropdown();
+  closeDelegatedDropdown();
+  closeAssistingDropdown();
+}
+
+function requestProjectModalClose() {
+  if (modal.style.display !== 'flex' || (unsavedModal && !unsavedModal.hidden)) return;
+  if (!isProjectModalDirty()) {
+    closeModal();
+    return;
+  }
+  unsavedReturnFocus = document.activeElement;
+  modal.inert = true;
+  unsavedModal.hidden = false;
+  unsavedYes.focus();
+}
+
+function onBackdropClick(overlay, action) {
+  if (!overlay) return;
+  let start = null;
+  let endedOnBackdrop = false;
+  overlay.addEventListener('pointerdown', (e) => {
+    start = e.button === 0 && e.target === overlay ? e.pointerId : null;
+    endedOnBackdrop = false;
+  });
+  overlay.addEventListener('pointerup', (e) => {
+    endedOnBackdrop = start === e.pointerId && e.target === overlay;
+  });
+  overlay.addEventListener('pointercancel', () => {
+    start = null;
+    endedOnBackdrop = false;
+  });
+  overlay.addEventListener('click', (e) => {
+    const dismiss = endedOnBackdrop && e.target === overlay;
+    start = null;
+    endedOnBackdrop = false;
+    if (dismiss) action();
+  });
+}
+
+modalClose.addEventListener('click', requestProjectModalClose);
+modalCancel.addEventListener('click', requestProjectModalClose);
 addProjectBtn.addEventListener('click', openAddModal);
+
+if (unsavedYes) {
+  unsavedYes.addEventListener('click', () => {
+    hideUnsavedPrompt(true);
+    projectForm.requestSubmit();
+  });
+}
+if (unsavedNo) {
+  unsavedNo.addEventListener('click', closeModal);
+}
+if (unsavedKeepEditing) {
+  unsavedKeepEditing.addEventListener('click', () => hideUnsavedPrompt(true));
+}
+onBackdropClick(modal, requestProjectModalClose);
+onBackdropClick(unsavedModal, () => hideUnsavedPrompt(true));
+
+document.addEventListener('keydown', (e) => {
+  if (modal.style.display !== 'flex') return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (!unsavedModal || unsavedModal.hidden) requestProjectModalClose();
+    else hideUnsavedPrompt(true);
+  } else if (e.key === 'Tab' && unsavedModal && !unsavedModal.hidden) {
+    const buttons = [unsavedKeepEditing, unsavedNo, unsavedYes].filter(Boolean);
+    if (!buttons.length) return;
+    const index = buttons.indexOf(document.activeElement);
+    const next = index < 0
+      ? (e.shiftKey ? buttons.length - 1 : 0)
+      : (index + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+    e.preventDefault();
+    buttons[next].focus();
+  }
+}, true);
 
 formDelegatedOwner.addEventListener('input', () => formDelegatedOwner.setCustomValidity(''));
 formNeedsDelegation.addEventListener('change', () => formDelegatedOwner.setCustomValidity(''));

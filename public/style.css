@@ -2903,3 +2903,68 @@ body {
 
 
 .brand-version{font-size:.5em;font-weight:600;opacity:.7;margin-left:.4em;vertical-align:middle;white-space:nowrap}
+
+/* Unsaved Changes Confirmation Dialog */
+#unsaved-changes-modal { z-index: 1100; }
+#unsaved-changes-modal[hidden] { display: none; }
+#unsaved-changes-modal .modal-card { max-width: 440px; }
+#unsaved-changes-modal .unsaved-header,
+#unsaved-changes-modal .unsaved-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+#unsaved-changes-modal .unsaved-header { justify-content: space-between; }
+#unsaved-changes-modal .unsaved-actions { justify-content: flex-end; flex-wrap: wrap; }
+#unsaved-modal-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+#unsaved-modal-desc {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #334155;
+}
+#unsaved-changes-modal button {
+  min-height: 44px;
+  min-width: 104px;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-heading);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+#unsaved-changes-modal button:focus-visible {
+  outline: 2px solid #004731;
+  outline-offset: 3px;
+}
+#unsaved-changes-modal #unsaved-save-yes {
+  background: #004731;
+  color: #FFFFFF;
+}
+#unsaved-changes-modal #unsaved-save-yes:hover { background: #065F46; }
+#unsaved-changes-modal #unsaved-save-no {
+  background: #FFFFFF;
+  color: #0F172A;
+  border-color: #94A3B8;
+}
+#unsaved-changes-modal #unsaved-save-no:hover {
+  background: #F1F5F9;
+  border-color: #64748B;
+}
+#unsaved-changes-modal #unsaved-keep-editing {
+  min-width: 44px;
+  padding: 0;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+#unsaved-changes-modal #unsaved-keep-editing:hover { background: #F1F5F9; }

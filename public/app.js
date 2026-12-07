@@ -814,17 +814,31 @@ if (delegatedToggleBtn) {
   });
 }
 
-// Searchable Combobox for Assisting Coworker(s) in Project Edit Modal
+// Searchable multi-select Combobox for Assisting Contributors (comma-separated)
+function splitAssisting(v) {
+  return (v || '').split(',').map(x => x.trim()).filter(Boolean);
+}
 function renderAssistingDropdown(filterText = '') {
   if (!assistingDropdownList) return;
-  const query = filterText.toLowerCase().trim();
-  const filtered = CIS_TEAM_MEMBERS.filter(m => 
-    m.name.toLowerCase().includes(query) || (m.role && m.role.toLowerCase().includes(query))
+  // Filter on the text after the last comma; earlier entries are already chosen
+  const parts = (filterText || '').split(',');
+  const current = parts[parts.length - 1].trim();
+  const chosen = parts.slice(0, -1).map(x => x.trim()).filter(Boolean);
+  const chosenLc = chosen.map(x => x.toLowerCase());
+  const query = current.toLowerCase();
+  const filtered = CIS_TEAM_MEMBERS.filter(m =>
+    !chosenLc.includes(m.name.toLowerCase()) &&
+    (m.name.toLowerCase().includes(query) || (m.role && m.role.toLowerCase().includes(query)))
   );
+  const commit = (names) => {
+    if (!formAssisting) return;
+    formAssisting.value = names.length ? names.join(', ') + ', ' : '';
+    formAssisting.focus();
+    renderAssistingDropdown(formAssisting.value);
+  };
 
   assistingDropdownList.innerHTML = '';
 
-  // Clear option
   const clearLi = document.createElement('li');
   clearLi.className = 'combobox-option';
   clearLi.style.color = '#64748B';
@@ -839,21 +853,21 @@ function renderAssistingDropdown(filterText = '') {
   };
   assistingDropdownList.appendChild(clearLi);
 
-  if (filtered.length === 0) {
-    if (filterText.trim()) {
-      const li = document.createElement('li');
-      li.className = 'combobox-option';
-      li.style.color = '#94A3B8';
-      li.textContent = `Use custom: "${filterText}"`;
-      li.onmousedown = (e) => {
-        e.preventDefault();
-        if (formAssisting) formAssisting.value = filterText;
-        closeAssistingDropdown();
-      };
-      assistingDropdownList.appendChild(li);
-    }
-    assistingDropdownList.style.display = 'block';
-    return;
+  if (chosen.length) {
+    const doneLi = document.createElement('li');
+    doneLi.className = 'combobox-option';
+    doneLi.innerHTML = `<span>✓ Done (${chosen.length} selected)</span><span class="combobox-option-badge">Close</span>`;
+    doneLi.onmousedown = (e) => { e.preventDefault(); tidyAssisting(); closeAssistingDropdown(); };
+    assistingDropdownList.appendChild(doneLi);
+  }
+
+  if (current && !filtered.some(m => m.name.toLowerCase() === query)) {
+    const li = document.createElement('li');
+    li.className = 'combobox-option';
+    li.style.color = '#94A3B8';
+    li.textContent = `Add custom: "${current}"`;
+    li.onmousedown = (e) => { e.preventDefault(); commit([...chosen, current]); };
+    assistingDropdownList.appendChild(li);
   }
 
   filtered.forEach(m => {
@@ -863,23 +877,20 @@ function renderAssistingDropdown(filterText = '') {
       <span>👥 ${escapeHTML(m.name)}</span>
       <span class="combobox-option-badge">${escapeHTML(m.role || 'Team')}</span>
     `;
-    li.onmousedown = (e) => {
-      e.preventDefault();
-      if (formAssisting) {
-        // If already has text and does not include this name, append
-        const cur = formAssisting.value.trim();
-        if (cur && !cur.toLowerCase().includes(m.name.toLowerCase())) {
-          formAssisting.value = `${cur}, ${m.name}`;
-        } else {
-          formAssisting.value = m.name;
-        }
-      }
-      closeAssistingDropdown();
-    };
+    li.onmousedown = (e) => { e.preventDefault(); commit([...chosen, m.name]); };
     assistingDropdownList.appendChild(li);
   });
 
   assistingDropdownList.style.display = 'block';
+}
+
+// Drop trailing comma and duplicates when the field loses focus
+function tidyAssisting() {
+  if (!formAssisting) return;
+  const seen = new Set();
+  formAssisting.value = splitAssisting(formAssisting.value)
+    .filter(n => { const k = n.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+    .join(', ');
 }
 
 function closeAssistingDropdown() {
@@ -898,6 +909,8 @@ if (formAssisting) {
   formAssisting.addEventListener('focus', () => {
     renderAssistingDropdown(formAssisting.value);
   });
+
+  formAssisting.addEventListener('blur', () => { tidyAssisting(); });
 }
 
 if (assistingToggleBtn) {
@@ -906,7 +919,7 @@ if (assistingToggleBtn) {
     if (assistingDropdownList.style.display === 'block') {
       closeAssistingDropdown();
     } else {
-      renderAssistingDropdown('');
+      renderAssistingDropdown(formAssisting ? formAssisting.value : '');
       if (formAssisting) formAssisting.focus();
     }
   });
@@ -2042,6 +2055,7 @@ function openEditModal(id) {
     };
   }
 
+  startProjectModalSnapshot();
   modal.style.display = 'flex';
 }
 
@@ -2083,18 +2097,157 @@ function openAddModal() {
   modalCompleteRemoveBtn.style.display = 'none';
   modalRestoreBtn.style.display = 'none';
 
+  startProjectModalSnapshot();
   modal.style.display = 'flex';
 }
 
-function closeModal() {
-  modal.style.display = 'none';
-  closeOwnerDropdown();
-  closeDelegatedDropdown();
+const unsavedModal = document.getElementById('unsaved-changes-modal');
+const unsavedYes = document.getElementById('unsaved-save-yes');
+const unsavedNo = document.getElementById('unsaved-save-no');
+const unsavedKeepEditing = document.getElementById('unsaved-keep-editing');
+let initialModalSnapshot = null;
+let unsavedReturnFocus = null;
+
+function getProjectModalSnapshot() {
+  const value = (el) => (el ? el.value : '');
+  return JSON.stringify([
+    value(formId),
+    value(formTitle),
+    value(formOwner),
+    value(formOwnerQuadrant),
+    value(formTeamLeader),
+    typeof formTeamLeaderQuadrant !== 'undefined' ? value(formTeamLeaderQuadrant) : '',
+    value(formDelegatedOwner),
+    value(formDelegatedQuadrant),
+    typeof splitAssisting === 'function' ? splitAssisting(value(formAssisting)).join(', ') : value(formAssisting),
+    value(formAssistingQuadrant),
+    Boolean(formNeedsDelegation && formNeedsDelegation.checked),
+    value(formQuadrant),
+    value(formDepartment),
+    value(formDueDate),
+    value(formPillar),
+    value(formStatus),
+    String(value(formProgress)),
+    value(formDescription),
+    value(formLink),
+    value(formPromptDoc),
+    Boolean(formInMikesReport && formInMikesReport.checked),
+    value(formAttLinkName),
+    value(formAttLinkUrl),
+    currentModalAttachments.map(({ id, name, type, url, size }) => ({
+      id,
+      name,
+      type,
+      url: url || '',
+      size: size || 0
+    }))
+  ]);
 }
 
-modalClose.addEventListener('click', closeModal);
-modalCancel.addEventListener('click', closeModal);
+function startProjectModalSnapshot() {
+  if (formAttLinkName) formAttLinkName.value = '';
+  if (formAttLinkUrl) formAttLinkUrl.value = '';
+  initialModalSnapshot = getProjectModalSnapshot();
+}
+
+function isProjectModalDirty() {
+  return initialModalSnapshot !== null && getProjectModalSnapshot() !== initialModalSnapshot;
+}
+
+function hideUnsavedPrompt(restoreFocus) {
+  if (!unsavedModal || unsavedModal.hidden) return;
+  unsavedModal.hidden = true;
+  modal.inert = false;
+  const previous = unsavedReturnFocus;
+  unsavedReturnFocus = null;
+  if (restoreFocus) {
+    if (previous && previous.isConnected && modal.contains(previous)) previous.focus();
+    if (!modal.contains(document.activeElement)) modalClose.focus();
+  }
+}
+
+function closeModal() {
+  hideUnsavedPrompt(false);
+  modal.style.display = 'none';
+  initialModalSnapshot = null;
+  closeOwnerDropdown();
+  closeDelegatedDropdown();
+  closeAssistingDropdown();
+}
+
+function requestProjectModalClose() {
+  if (modal.style.display !== 'flex' || (unsavedModal && !unsavedModal.hidden)) return;
+  if (!isProjectModalDirty()) {
+    closeModal();
+    return;
+  }
+  unsavedReturnFocus = document.activeElement;
+  modal.inert = true;
+  unsavedModal.hidden = false;
+  unsavedYes.focus();
+}
+
+function onBackdropClick(overlay, action) {
+  if (!overlay) return;
+  let start = null;
+  let endedOnBackdrop = false;
+  overlay.addEventListener('pointerdown', (e) => {
+    start = e.button === 0 && e.target === overlay ? e.pointerId : null;
+    endedOnBackdrop = false;
+  });
+  overlay.addEventListener('pointerup', (e) => {
+    endedOnBackdrop = start === e.pointerId && e.target === overlay;
+  });
+  overlay.addEventListener('pointercancel', () => {
+    start = null;
+    endedOnBackdrop = false;
+  });
+  overlay.addEventListener('click', (e) => {
+    const dismiss = endedOnBackdrop && e.target === overlay;
+    start = null;
+    endedOnBackdrop = false;
+    if (dismiss) action();
+  });
+}
+
+modalClose.addEventListener('click', requestProjectModalClose);
+modalCancel.addEventListener('click', requestProjectModalClose);
 addProjectBtn.addEventListener('click', openAddModal);
+
+if (unsavedYes) {
+  unsavedYes.addEventListener('click', () => {
+    hideUnsavedPrompt(true);
+    projectForm.requestSubmit();
+  });
+}
+if (unsavedNo) {
+  unsavedNo.addEventListener('click', closeModal);
+}
+if (unsavedKeepEditing) {
+  unsavedKeepEditing.addEventListener('click', () => hideUnsavedPrompt(true));
+}
+onBackdropClick(modal, requestProjectModalClose);
+onBackdropClick(unsavedModal, () => hideUnsavedPrompt(true));
+
+document.addEventListener('keydown', (e) => {
+  if (modal.style.display !== 'flex') return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (!unsavedModal || unsavedModal.hidden) requestProjectModalClose();
+    else hideUnsavedPrompt(true);
+  } else if (e.key === 'Tab' && unsavedModal && !unsavedModal.hidden) {
+    const buttons = [unsavedKeepEditing, unsavedNo, unsavedYes].filter(Boolean);
+    if (!buttons.length) return;
+    const index = buttons.indexOf(document.activeElement);
+    const next = index < 0
+      ? (e.shiftKey ? buttons.length - 1 : 0)
+      : (index + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+    e.preventDefault();
+    buttons[next].focus();
+  }
+}, true);
 
 formDelegatedOwner.addEventListener('input', () => formDelegatedOwner.setCustomValidity(''));
 formNeedsDelegation.addEventListener('change', () => formDelegatedOwner.setCustomValidity(''));
@@ -2883,3 +3036,72 @@ if (summaryPrintBtn) {
     window.print();
   });
 }
+
+// ---- Shared sync (Studio server). Falls back to localStorage-only if no server/passcode. ----
+(function sharedSync() {
+  const known = new Map(); // id -> { json, updatedAt } as last seen on server
+  let pushing = false, dirty = false, online = false;
+  const stripTs = p => { const { updatedAt, ...rest } = p; return rest; };
+
+  async function api(pathname, opts) {
+    const res = await fetch(pathname, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, opts));
+    if (res.status === 401) { location.reload(); throw new Error('auth'); }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+  function applyServer(rows) {
+    const byId = new Map(state.projects.map(p => [p.id, p]));
+    const next = [];
+    let changed = false;
+    for (const r of rows) {
+      const local = byId.get(r.id);
+      const k = known.get(r.id);
+      const body = stripTs(r);
+      const bodyJson = JSON.stringify(body);
+      const localDirty = local && k && JSON.stringify(local) !== k.json;
+      if (local && localDirty) { next.push(local); byId.delete(r.id); continue; } // keep unsynced local edit, push below
+      if (!k || k.updatedAt !== r.updatedAt) { if (!local || JSON.stringify(local) !== bodyJson) changed = true; }
+      known.set(r.id, { json: bodyJson, updatedAt: r.updatedAt });
+      next.push(body); byId.delete(r.id);
+    }
+    // local-only projects (created offline / not pushed yet) stay and get pushed
+    byId.forEach(p => next.unshift(p));
+    if (changed) { state.projects = next; try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch (e) {} render(); }
+    else state.projects = next;
+  }
+  async function pull() {
+    if (pushing) return;
+    const rows = await api('api/projects?rows=1');
+    online = true;
+    applyServer(rows);
+  }
+  async function push() {
+    if (pushing) { dirty = true; return; }
+    const changed = state.projects.filter(p => { const k = known.get(p.id); return !k || k.json !== JSON.stringify(p); });
+    if (!changed.length) return;
+    pushing = true;
+    try {
+      const payload = changed.map(p => Object.assign({}, p, { updatedAt: (known.get(p.id) || {}).updatedAt }));
+      const out = await api('api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projects: payload }) });
+      for (const r of out.results) {
+        if (r.conflict) { known.set(r.id, { json: JSON.stringify(stripTs(r.server)), updatedAt: r.server.updatedAt }); const i = state.projects.findIndex(p => p.id === r.id); if (i >= 0) state.projects[i] = stripTs(r.server); }
+        else { const p = state.projects.find(x => x.id === r.id); if (p) known.set(r.id, { json: JSON.stringify(p), updatedAt: r.updatedAt }); }
+      }
+      if (out.results.some(r => r.conflict)) render();
+    } catch (e) { console.warn('Shared sync push failed; kept locally', e); }
+    pushing = false;
+    if (dirty) { dirty = false; push(); }
+  }
+  const origSave = saveProjects;
+  saveProjects = function () { origSave(); if (online) push(); };
+  (async () => {
+    api('api/team-reporting').then(reporting => {
+      state.reportingAvailable = reporting.available === true;
+      state.reportingLines = Array.isArray(reporting.lines) ? reporting.lines : [];
+      render();
+    }).catch(() => { /* Reporting lines are available only from the shared server. */ });
+    try { await pull(); await push(); } catch (e) { console.warn('Shared server unavailable; using local data only', e); return; }
+    setInterval(() => { pull().catch(() => {}); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pull().catch(() => {}); });
+  })();
+})();
