@@ -9,8 +9,8 @@
  *   NEVER falls back to stale repo data/projects.json.
  * - Reuses canonical assignment-roles.js and server/team-reporting.js
  *   for exact parity with the live Studio dashboard API.
- * - Enforces an explicit local single-user authorization boundary (and
- *   optional single-person scope lock).
+ * - Enforces an explicit local single-user authorization boundary and
+ *   strict canonical assignment scoping when KEY_PROJECTS_MCP_SCOPED_PERSON is set.
  */
 
 const fs = require('node:fs');
@@ -51,7 +51,10 @@ function assertAuthorized(env = process.env) {
 
 function enforcePersonScope(requestedUser, boundary) {
   if (!boundary.scopedPersonKey) return requestedUser;
-  if (!requestedUser || requestedUser === 'all') {
+  if (requestedUser === undefined || requestedUser === null || requestedUser === '') {
+    return boundary.scopedPerson;
+  }
+  if (requestedUser === 'all') {
     throw new Error(
       `Scope denied: session is restricted to '${boundary.scopedPerson}' and cannot query 'all' users.`
     );
@@ -61,7 +64,17 @@ function enforcePersonScope(requestedUser, boundary) {
       `Scope denied: session is restricted to '${boundary.scopedPerson}' and cannot query '${requestedUser}'.`
     );
   }
-  return requestedUser;
+  return boundary.scopedPerson;
+}
+
+/**
+ * Exact canonical assignment membership filter applied BEFORE any query,
+ * search, detail, role, quadrant, or health view when scoped mode is active.
+ * Never uses dashboard keyword, unassigned, or direct-report heuristics.
+ */
+function scopeProjectsForBoundary(projects, boundary) {
+  if (!boundary.scopedPersonKey) return projects;
+  return projects.filter(p => matchesAssignment(p, boundary.scopedPerson, 'all', []));
 }
 
 function resolveDbPath(env = process.env) {
@@ -91,16 +104,25 @@ function openReadOnlyDb(dbPath) {
   return db;
 }
 
+function computeLatestUpdatedAt(projects) {
+  let latest = null;
+  for (const p of projects) {
+    if (p.updatedAt && (!latest || p.updatedAt > latest)) {
+      latest = p.updatedAt;
+    }
+  }
+  return latest;
+}
+
 function loadAuthoritativeProjects(env = process.env) {
-  assertAuthorized(env);
+  const boundary = assertAuthorized(env);
   const dbPath = resolveDbPath(env);
   const db = openReadOnlyDb(dbPath);
   try {
     const rows = db
       .prepare('SELECT id, body, updated_at FROM projects ORDER BY COALESCE(seq, 0) DESC, updated_at DESC')
       .all();
-    const projects = [];
-    let latestUpdatedAt = null;
+    const rawProjects = [];
     for (const r of rows) {
       let parsed;
       try {
@@ -108,12 +130,11 @@ function loadAuthoritativeProjects(env = process.env) {
       } catch {
         throw new Error(`Corrupt JSON payload in projects row id='${r.id}'.`);
       }
-      if (!latestUpdatedAt || (r.updated_at && r.updated_at > latestUpdatedAt)) {
-        latestUpdatedAt = r.updated_at;
-      }
-      projects.push({ ...parsed, updatedAt: r.updated_at });
+      rawProjects.push({ ...parsed, updatedAt: r.updated_at });
     }
-    return { dbPath, projects, latestUpdatedAt };
+    const projects = scopeProjectsForBoundary(rawProjects, boundary);
+    const latestUpdatedAt = computeLatestUpdatedAt(projects);
+    return { dbPath, projects, latestUpdatedAt, boundary };
   } finally {
     db.close();
   }
@@ -175,52 +196,85 @@ function matchesUserView(project, userView) {
   }
 }
 
-function getEffectiveQuadrant(project, userView) {
+/**
+ * Resolve effective quadrant for a project given an optional person and role.
+ * - Explicit role always resolves that role's quadrant field:
+ *     manager    -> ownerQuadrant || quadrant || (isOwner ? 'Q3' : 'Q2')
+ *     teamLeader -> teamLeaderQuadrant || ownerQuadrant || quadrant || 'Q2'
+ *     taskOwner  -> delegatedQuadrant || 'Q1'
+ *     assisting  -> assistingQuadrant || ownerQuadrant || quadrant || 'Q2'
+ * - When role is 'all'/omitted and a person is provided, uses canonical
+ *   personKey matching (supporting aliases) across taskOwner -> teamLeader ->
+ *   assisting -> manager.
+ */
+function getEffectiveQuadrant(project, userView, role = '') {
   if (!project) return 'Q2';
-  const ownerQ = project.ownerQuadrant || project.quadrant || 'Q2';
-  if (!userView || userView === 'all') {
-    return ownerQ;
-  }
-  const u = userView.toLowerCase();
-  const owner = (project.owner || '').toLowerCase();
-  const delegated = (project.delegatedLead || project.delegatedOwner || '').toLowerCase();
-  const assisting = (project.assisting || '').toLowerCase();
+  const baseOwnerQ = project.ownerQuadrant || project.quadrant;
+  const normalizedRole = role && role !== 'all' ? role : '';
 
-  if (delegated && delegated.includes(u)) {
+  if (normalizedRole === 'taskOwner') {
     return project.delegatedQuadrant || 'Q1';
   }
-  if (assisting && assisting.includes(u)) {
-    return project.assistingQuadrant || ownerQ;
+  if (normalizedRole === 'teamLeader') {
+    return project.teamLeaderQuadrant || baseOwnerQ || 'Q2';
   }
-  if (owner && owner.includes(u)) {
-    return project.ownerQuadrant || project.quadrant || 'Q3';
+  if (normalizedRole === 'assisting') {
+    return project.assistingQuadrant || baseOwnerQ || 'Q2';
   }
-  return ownerQ;
+  if (normalizedRole === 'manager') {
+    const isOwner = userView && userView !== 'all' && matchesAssignment(project, userView, 'manager', []);
+    return baseOwnerQ || (isOwner ? 'Q3' : 'Q2');
+  }
+
+  if (!userView || userView === 'all') {
+    return baseOwnerQ || 'Q2';
+  }
+
+  if (matchesAssignment(project, userView, 'taskOwner', [])) {
+    return project.delegatedQuadrant || 'Q1';
+  }
+  if (matchesAssignment(project, userView, 'teamLeader', [])) {
+    return project.teamLeaderQuadrant || baseOwnerQ || 'Q2';
+  }
+  if (matchesAssignment(project, userView, 'assisting', [])) {
+    return project.assistingQuadrant || baseOwnerQ || 'Q2';
+  }
+  if (matchesAssignment(project, userView, 'manager', [])) {
+    return baseOwnerQ || 'Q3';
+  }
+  return baseOwnerQ || 'Q2';
 }
 
 function filterProjects(projects, params = {}, env = process.env) {
   const boundary = assertAuthorized(env);
+  const scopedPool = scopeProjectsForBoundary(projects, boundary);
   const user = enforcePersonScope(params.user, boundary);
   const role = params.role || '';
   if (role && !VALID_ROLES.has(role)) {
     throw new Error(`Invalid role '${role}'. Allowed: ${[...VALID_ROLES].join(', ')}`);
   }
 
-  const reporting = readTeamReporting();
+  // In scoped mode, direct-report heuristics never broaden authorization.
+  const reporting = boundary.scopedPersonKey ? { available: false, lines: [] } : readTeamReporting();
   const reportingLines = role === 'manager' ? reporting.lines : [];
 
-  let results = params.includeRemoved ? projects.slice() : projects.filter(p => !p.isRemoved);
+  let results = params.includeRemoved ? scopedPool.slice() : scopedPool.filter(p => !p.isRemoved);
 
   if (user && user !== 'all') {
-    results = results.filter(p =>
-      role
-        ? matchesAssignment(p, user, role, reportingLines)
-        : matchesUserView(p, user) || matchesAssignment(p, user)
-    );
+    if (boundary.scopedPersonKey) {
+      // Exact canonical assignment membership only in scoped mode.
+      results = results.filter(p => matchesAssignment(p, user, role || 'all', []));
+    } else {
+      results = results.filter(p =>
+        role
+          ? matchesAssignment(p, user, role, reportingLines)
+          : matchesUserView(p, user) || matchesAssignment(p, user)
+      );
+    }
   }
   if (params.quadrant && params.quadrant !== 'all') {
     const qUpper = String(params.quadrant).toUpperCase();
-    results = results.filter(p => getEffectiveQuadrant(p, user).toUpperCase() === qUpper);
+    results = results.filter(p => getEffectiveQuadrant(p, user, role).toUpperCase() === qUpper);
   }
   if (params.owner && params.owner !== 'all') {
     const o = String(params.owner).toLowerCase();
@@ -253,7 +307,7 @@ function filterProjects(projects, params = {}, env = process.env) {
   }
 
   return {
-    results: results.map(p => ({ ...p, effectiveQuadrant: getEffectiveQuadrant(p, user) })),
+    results: results.map(p => ({ ...p, effectiveQuadrant: getEffectiveQuadrant(p, user, role) })),
     reportingAvailable: reporting.available,
     boundary
   };
@@ -315,15 +369,24 @@ function buildRoleSummary(projects, user, env = process.env) {
     throw new Error("get_role_summary requires a specific person in 'user'.");
   }
   const boundary = assertAuthorized(env);
-  enforcePersonScope(user, boundary);
-  const reporting = readTeamReporting();
-  const active = projects.filter(p => !p.isRemoved);
+  const scopedPool = scopeProjectsForBoundary(projects, boundary);
+  const effectiveUser = enforcePersonScope(user, boundary);
+  const reporting = boundary.scopedPersonKey ? { available: false, lines: [] } : readTeamReporting();
+  const active = scopedPool.filter(p => !p.isRemoved);
 
   const byRole = {
-    manager: active.filter(p => matchesAssignment(p, user, 'manager', reporting.lines)),
-    teamLeader: active.filter(p => matchesAssignment(p, user, 'teamLeader', [])),
-    taskOwner: active.filter(p => matchesAssignment(p, user, 'taskOwner', [])),
-    assisting: active.filter(p => matchesAssignment(p, user, 'assisting', []))
+    manager: active
+      .filter(p => matchesAssignment(p, effectiveUser, 'manager', reporting.lines))
+      .map(p => ({ ...p, effectiveQuadrant: getEffectiveQuadrant(p, effectiveUser, 'manager') })),
+    teamLeader: active
+      .filter(p => matchesAssignment(p, effectiveUser, 'teamLeader', []))
+      .map(p => ({ ...p, effectiveQuadrant: getEffectiveQuadrant(p, effectiveUser, 'teamLeader') })),
+    taskOwner: active
+      .filter(p => matchesAssignment(p, effectiveUser, 'taskOwner', []))
+      .map(p => ({ ...p, effectiveQuadrant: getEffectiveQuadrant(p, effectiveUser, 'taskOwner') })),
+    assisting: active
+      .filter(p => matchesAssignment(p, effectiveUser, 'assisting', []))
+      .map(p => ({ ...p, effectiveQuadrant: getEffectiveQuadrant(p, effectiveUser, 'assisting') }))
   };
 
   return {
@@ -420,6 +483,7 @@ module.exports = {
   getAuthBoundary,
   assertAuthorized,
   enforcePersonScope,
+  scopeProjectsForBoundary,
   resolveDbPath,
   openReadOnlyDb,
   loadAuthoritativeProjects,

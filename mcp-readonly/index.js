@@ -63,7 +63,8 @@ const TOOLS = [
       properties: {
         id: { type: 'string' },
         query: { type: 'string' },
-        user: { type: 'string' }
+        user: { type: 'string' },
+        role: { type: 'string', enum: ['all', 'manager', 'teamLeader', 'taskOwner', 'assisting'] }
       }
     }
   },
@@ -146,13 +147,14 @@ function executeTool(name, args = {}, env = process.env) {
   }
 
   try {
-    const { dbPath, projects, latestUpdatedAt } = store.loadAuthoritativeProjects(env);
+    const { dbPath, projects, latestUpdatedAt, boundary } = store.loadAuthoritativeProjects(env);
 
     if (name === 'get_data_health') {
-      const boundary = store.getAuthBoundary(env);
       const activeCount = projects.filter(p => !p.isRemoved).length;
       const mikesCount = projects.filter(p => !p.isRemoved && p.inMikesReport).length;
-      const reporting = require('../server/team-reporting').readTeamReporting();
+      const reporting = boundary.scopedPersonKey
+        ? { available: false, lines: [] }
+        : require('../server/team-reporting').readTeamReporting();
       return {
         content: [{
           type: 'text',
@@ -207,10 +209,9 @@ function executeTool(name, args = {}, env = process.env) {
     }
 
     if (name === 'get_project_status') {
-      const boundary = store.assertAuthorized(env);
       const user = store.enforcePersonScope(args.user, boundary);
       const pool = user && user !== 'all'
-        ? store.filterProjects(projects, { user, includeRemoved: true }, env).results
+        ? store.filterProjects(projects, { user, role: args.role || '', includeRemoved: true }, env).results
         : projects;
       let match = null;
       if (args.id) {
