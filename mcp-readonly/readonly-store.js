@@ -41,6 +41,10 @@ function getAuthBoundary(env = process.env) {
 
 function assertAuthorized(env = process.env) {
   const boundary = getAuthBoundary(env);
+  if (env.KEY_PROJECTS_MCP_SCOPED_PERSON !== undefined &&
+      (!boundary.scopedPersonKey || boundary.scopedPersonKey === 'all')) {
+    throw new Error('Invalid person scope: configure one specific person or omit the setting.');
+  }
   if (!boundary.authorized) {
     throw new Error(
       `Authorization denied: local OS user '${boundary.currentOsUser}' is not authorized (allowed: '${boundary.allowedOsUser}').`
@@ -128,7 +132,7 @@ function loadAuthoritativeProjects(env = process.env) {
       try {
         parsed = JSON.parse(r.body);
       } catch {
-        throw new Error(`Corrupt JSON payload in projects row id='${r.id}'.`);
+        throw new Error('Authoritative project data is unreadable.');
       }
       rawProjects.push({ ...parsed, updatedAt: r.updated_at });
     }
@@ -199,13 +203,13 @@ function matchesUserView(project, userView) {
 /**
  * Resolve effective quadrant for a project given an optional person and role.
  * - Explicit role always resolves that role's quadrant field:
- *     manager    -> ownerQuadrant || quadrant || (isOwner ? 'Q3' : 'Q2')
+ *     manager    -> ownerQuadrant || quadrant || 'Q2'
  *     teamLeader -> teamLeaderQuadrant || ownerQuadrant || quadrant || 'Q2'
  *     taskOwner  -> delegatedQuadrant || 'Q1'
  *     assisting  -> assistingQuadrant || ownerQuadrant || quadrant || 'Q2'
  * - When role is 'all'/omitted and a person is provided, uses canonical
- *   personKey matching (supporting aliases) across taskOwner -> teamLeader ->
- *   assisting -> manager.
+ *   personKey matching (supporting aliases) across taskOwner -> assisting ->
+ *   teamLeader -> manager.
  */
 function getEffectiveQuadrant(project, userView, role = '') {
   if (!project) return 'Q2';
@@ -222,8 +226,7 @@ function getEffectiveQuadrant(project, userView, role = '') {
     return project.assistingQuadrant || baseOwnerQ || 'Q2';
   }
   if (normalizedRole === 'manager') {
-    const isOwner = userView && userView !== 'all' && matchesAssignment(project, userView, 'manager', []);
-    return baseOwnerQ || (isOwner ? 'Q3' : 'Q2');
+    return baseOwnerQ || 'Q2';
   }
 
   if (!userView || userView === 'all') {
@@ -233,11 +236,11 @@ function getEffectiveQuadrant(project, userView, role = '') {
   if (matchesAssignment(project, userView, 'taskOwner', [])) {
     return project.delegatedQuadrant || 'Q1';
   }
-  if (matchesAssignment(project, userView, 'teamLeader', [])) {
-    return project.teamLeaderQuadrant || baseOwnerQ || 'Q2';
-  }
   if (matchesAssignment(project, userView, 'assisting', [])) {
     return project.assistingQuadrant || baseOwnerQ || 'Q2';
+  }
+  if (matchesAssignment(project, userView, 'teamLeader', [])) {
+    return project.teamLeaderQuadrant || baseOwnerQ || 'Q2';
   }
   if (matchesAssignment(project, userView, 'manager', [])) {
     return baseOwnerQ || 'Q3';

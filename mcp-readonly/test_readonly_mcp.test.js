@@ -354,6 +354,28 @@ test('scoped person enforces exact canonical assignment membership with zero lea
   }
 });
 
+test('invalid scopes and corrupt records return no data or record identifiers', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-ro-scope-errors-'));
+  try {
+    const { dbPath } = createFixtureDb(tmp);
+    const env = { ...process.env, KEY_PROJECTS_DB: dbPath };
+    for (const value of ['all', ' ALL ', '']) {
+      const result = executeTool('get_data_health', {}, { ...env, KEY_PROJECTS_MCP_SCOPED_PERSON: value });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /Invalid person scope/);
+    }
+    const db = new DatabaseSync(dbPath);
+    db.prepare('INSERT INTO projects VALUES (?, ?, ?, ?)').run('hidden-fixture-id', '{', '2026-12-09', 1);
+    db.close();
+    const result = executeTool('get_data_health', {}, { ...env, KEY_PROJECTS_MCP_SCOPED_PERSON: 'greg' });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /project data is unreadable/);
+    assert.doesNotMatch(result.content[0].text, /hidden-fixture-id/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('missing database and missing schema fail closed without falling back to projects.json', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-ro-missing-'));
   try {
